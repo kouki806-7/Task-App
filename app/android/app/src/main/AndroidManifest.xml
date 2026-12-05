@@ -38,6 +38,10 @@
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
         <!-- ほかのアプリの通知を読み取る（画面の固定中でもアプリ内で確認できるように） -->
+        <receiver
+            android:name=".FocusAlarmReceiver"
+            android:exported="false" />
+
         <service
             android:name=".NotifListener"
             android:label="Daily Flow（計測中の通知の表示）"
@@ -59,4 +63,8 @@
     <!-- 音楽アプリを開いたあと、自分で計測中の画面に戻ってくるため -->
     <uses-permission android:name="android.permission.REORDER_TASKS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- 【集中】の予定が始まる時刻に Daily Flow を開くため -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 </manifest>

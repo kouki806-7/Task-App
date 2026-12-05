@@ -685,6 +685,7 @@
     function applyEvents(items) {
         items.sort((a, b) => a.allDay !== b.allDay ? (a.allDay ? -1 : 1) : (a.startDate + a.start).localeCompare(b.startDate + b.start));
         state.settings.gsync.todayEvents = { date: today(), items };
+        if (typeof armAutoFocus === 'function') setTimeout(() => { autoFocusTick(); armAutoFocus(); }, 0);
     }
 
     async function pullCalendarEvents() {
@@ -1395,6 +1396,135 @@
         }).join('')}</div>`;
     }
 
+
+    // ════════════════════════════════════════════════════════
+    // 予定で自動集中（アプリ版）
+    //   Google カレンダーの予定名に【集中】と入れておくと、その時間は
+    //   予定名で計測して画面を固定し、終わったら実績に記録して固定を外す。
+    //   途中で固定を外した（＝計測が一時停止した）予定は、もう固定し直さない。
+    // ════════════════════════════════════════════════════════
+    const AUTO_FOCUS_KEY = 'daily_flow_focus';   // 端末ごとの状態（クラウドには送らない）
+    const AUTO_FOCUS_EXTRA_MARKS = ['[集中]', '#集中'];
+    function autoFocusSettings() {
+        const f = state.settings.focus || {};
+        return { enabled: f.enabled !== false, mark: String(f.mark || '').trim() || '【集中】' };
+    }
+    function autoFocusMarks() { return [autoFocusSettings().mark, ...AUTO_FOCUS_EXTRA_MARKS]; }
+    function autoFocusLocal() {
+        try {
+            const v = JSON.parse(localStorage.getItem(AUTO_FOCUS_KEY) || '{}') || {};
+            return { handled: Array.isArray(v.handled) ? v.handled : [], active: v.active || null };
+        } catch (e) { return { handled: [], active: null }; }
+    }
+    function saveAutoFocusLocal(v) {
+        v.handled = v.handled.slice(-60);
+        try { localStorage.setItem(AUTO_FOCUS_KEY, JSON.stringify(v)); } catch (e) { /* ignore */ }
+    }
+    const isFocusTitle = title => autoFocusMarks().some(m => m && String(title || '').includes(m));
+    function stripFocusMark(title) {
+        let t = String(title || '');
+        autoFocusMarks().forEach(m => { if (m) t = t.split(m).join(' '); });
+        return t.replace(/\s+/g, ' ').trim() || '集中';
+    }
+    // 今日の予定のうち【集中】の付いたもの（時刻つきのみ）
+    function focusEvents() {
+        const te = state.settings.gsync && state.settings.gsync.todayEvents;
+        if (!te || !Array.isArray(te.items)) return [];
+        return te.items.filter(e => !e.allDay && e.start && e.end && e.startDate && isFocusTitle(e.title)).map(e => {
+            const start = new Date(`${e.startDate}T${e.start}:00`).getTime();
+            let end = new Date(`${e.startDate}T${e.end}:00`).getTime();
+            if (end <= start) end += 86400000;   // 日付をまたぐ予定
+            return { key: `${e.startDate} ${e.start} ${e.title}`, title: stripFocusMark(e.title), start, end };
+        }).filter(e => isFinite(e.start) && isFinite(e.end));
+    }
+
+    // 予定の終わりに、予定の終了時刻までの分を実績として記録する
+    function finishAutoFocus(a) {
+        const t = state.timer;
+        const task = state.tasks.find(x => x.id === a.taskId);
+        if (!task || task.completed || t.taskId !== a.taskId) return;
+        let total = elapsed();
+        const over = Date.now() - a.end;   // 予定の終わりを過ぎて計測が続いていた分は数えない
+        if (t.isRunning && over > 0) total = Math.max(0, total - Math.floor(over / 1000));
+        if (total < 60) { resetTimer(); save(); render(); return; }
+        const end = new Date(Math.min(Date.now(), a.end));
+        const start = new Date(end.getTime() - total * 1000);
+        state.schedules.push({
+            id: genId(), title: `⏱ ${task.text}`, date: today(),
+            startTime: hm(start), endTime: hm(end), tag: 'record', taskTag: task.tag || 'タスク',
+            memo: `計測時間: ${fmtTimer(total)}（予定で自動集中）`
+        });
+        setCompleted(task, true);
+        resetTimer();
+        save(); render();
+        toast(`予定「${task.text}」が終わりました。${fmtMins(total)} を記録して固定を外しました`);
+    }
+
+    function autoFocusTick() {
+        if (!isNativeApp() || document.visibilityState !== 'visible') return;
+        const loc = autoFocusLocal();
+        const now = Date.now();
+        // 終わった予定: 記録して固定を外す
+        if (loc.active && now >= loc.active.end) {
+            const a = loc.active;
+            loc.active = null;
+            saveAutoFocusLocal(loc);
+            finishAutoFocus(a);
+        }
+        if (!autoFocusSettings().enabled) return;
+        // 始まっている予定（残り1分未満なら始めない）
+        const cur = focusEvents().find(e => now >= e.start && now < e.end - 60000);
+        if (!cur || loc.handled.includes(cur.key)) return;
+        loc.handled.push(cur.key);
+        let task = state.tasks.find(t => t.focusKey === cur.key && !t.completed);
+        if (!task) {
+            task = {
+                id: genId(), text: cur.title, duration: Math.round((cur.end - cur.start) / 60000), tag: '集中',
+                date: today(), completed: false, isRoutine: false, focusKey: cur.key
+            };
+            state.tasks.push(task);
+        }
+        loc.active = { key: cur.key, taskId: task.id, end: cur.end, title: cur.title };
+        saveAutoFocusLocal(loc);
+        if (!(state.timer.taskId === task.id && state.timer.isRunning)) toggleTimer(task.id);
+        toast(`予定「${cur.title}」の時間です（〜${hm(new Date(cur.end))}）。計測を始めて画面を固定します`);
+    }
+
+    // 次の【集中】の予定の開始時刻に、アプリを開いてもらう予約（Android のアラーム）
+    let lastFocusAlarmSig = null;
+    function scheduleFocusAlarms() {
+        const F = focusPlugin();
+        if (!F || typeof F.scheduleFocus !== 'function') return;
+        const loc = autoFocusLocal();
+        const now = Date.now();
+        const items = !autoFocusSettings().enabled ? [] : focusEvents()
+            .filter(e => e.start > now && !loc.handled.includes(e.key))
+            .sort((a, b) => a.start - b.start)
+            .slice(0, 12)
+            .map(e => ({ at: e.start, title: e.title }));
+        const sig = JSON.stringify(items);
+        if (sig === lastFocusAlarmSig) return;
+        lastFocusAlarmSig = sig;
+        F.scheduleFocus({ items }).catch(e => { lastFocusAlarmSig = null; console.warn('[focus]', e); });
+    }
+    let autoFocusTimer = null;
+    function armAutoFocus() {
+        // 次の開始・終了の瞬間にも確かめる（10秒ごとの確認に加えて）
+        clearTimeout(autoFocusTimer);
+        const now = Date.now();
+        const loc = autoFocusLocal();
+        const marks = focusEvents().flatMap(e => [e.start, e.end - 60000]).concat(loc.active ? [loc.active.end] : []).filter(t => t > now);
+        if (marks.length) autoFocusTimer = setTimeout(() => { autoFocusTick(); armAutoFocus(); }, Math.min(...marks) - now + 500);
+        scheduleFocusAlarms();
+    }
+    function initAutoFocus() {
+        if (!isNativeApp()) return;
+        autoFocusTick();
+        armAutoFocus();
+        setInterval(autoFocusTick, 10000);
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { autoFocusTick(); armAutoFocus(); } });
+    }
+
     function renderBell() {
         const btn = $('btn-notifs');
         if (!btn) return;
@@ -1892,7 +2022,7 @@
                 ? `接続中${g.calendarId ? `（実績の登録先: 「${REC_CAL_NAME}」）` : ''}`
                 : '未接続（今日の予定の「Googleと同期」から接続します）';
             $('app-settings').hidden = !isNativeApp();
-            if (isNativeApp()) { refreshNotifStatus(); refreshListenerStatus(); refreshOverlayStatus(); }
+            if (isNativeApp()) { refreshNotifStatus(); refreshListenerStatus(); refreshOverlayStatus(); renderFocusSettings(); }
             $('app-version').textContent = `画面の版: ${PAGE_VERSION}${isNativeApp() ? '（アプリ版）' : ''}`;
             const gas = state.settings.gas || state.settings.gasDraft || {};
             $('gas-key').value = gas.key || '';
@@ -1986,6 +2116,27 @@
             const M = mediaPlugin();
             try { await M.openOverlaySettings(); } catch (e) { toast(e.message || '設定画面を開けませんでした'); }
         });
+        function renderFocusSettings() {
+            const f = autoFocusSettings();
+            $('focus-enabled').checked = f.enabled;
+            $('focus-mark').value = f.mark;
+            const now = Date.now();
+            const loc = autoFocusLocal();
+            const list = focusEvents().filter(e => e.end > now);
+            $('focus-next').textContent = loc.active
+                ? `集中中：「${loc.active.title}」〜${hm(new Date(loc.active.end))}`
+                : list.length
+                ? '今日の対象：' + list.map(e => `${hm(new Date(e.start))}〜${hm(new Date(e.end))} ${e.title}`).join(' ／ ')
+                : `今日は「${f.mark}」の付いた予定はありません（予定は Google との同期で読み込みます）`;
+        }
+        function saveFocusSettings() {
+            state.settings.focus = { enabled: $('focus-enabled').checked, mark: $('focus-mark').value.trim() || '【集中】' };
+            save();
+            lastFocusAlarmSig = null;
+            armAutoFocus(); autoFocusTick(); renderFocusSettings();
+        }
+        $('focus-enabled').addEventListener('change', saveFocusSettings);
+        $('focus-mark').addEventListener('change', saveFocusSettings);
         $('btn-listener-allow').addEventListener('click', async () => {
             const N = notifPlugin();
             try { await N.openAccessSettings(); } catch (e) { toast(e.message || '設定画面を開けませんでした'); }
@@ -2172,6 +2323,7 @@
     renderCloud();
     initNotifs();
     initMedia();
+    initAutoFocus();
     // 中継スクリプトがあれば、開いた時点で自動で読み込む（ログイン不要）
     if (googleReady()) setTimeout(() => syncAll(), 300);
     // アプリ版: 端末間同期にまだログインしていなければ、Google の許可を使って自動でログインする

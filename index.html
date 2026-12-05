@@ -17,7 +17,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=130">
+    <link rel="stylesheet" href="style.css?v=131">
     <!-- クラウド同期（Firebase） -->
     <!-- 外部のCDNではなく、このリポジトリに置いた複製を読む（vendor/README.md） -->
     <script src="vendor/firebase-10.11.0/firebase-app-compat.js"></script>
@@ -154,6 +154,13 @@
                     <p class="sub">計測中は、必ず画面が固定されます（ほかのアプリに切り替えられません）。一時停止・完了・破棄で解除されます。固定を自分で解除すると、計測は自動で一時停止します。</p>
                 </div>
                 <div class="notif-box">
+                    <span class="toggle-title">予定で自動集中</span>
+                    <p class="sub">Google カレンダーの予定名に目印（例：「【集中】レポート」）を入れておくと、その時間になると Daily Flow が開き、予定名で計測を始めて画面を固定します（「アプリを固定しますか？」は「OK」）。予定が終わると、その時刻までを実績として記録して固定を外します。途中で固定を外すと計測は一時停止し、その予定の間はもう固定しません。</p>
+                    <label class="row focus-row"><input type="checkbox" id="focus-enabled"> 使う</label>
+                    <label class="row focus-row">目印 <input type="text" id="focus-mark" maxlength="20" placeholder="【集中】" autocomplete="off"></label>
+                    <p class="sub" id="focus-next"></p>
+                </div>
+                <div class="notif-box">
                     <span class="toggle-title">ほかのアプリの通知（画面の固定中に確認）</span>
                     <p class="sub">画面の固定中は通知欄を開けないため、届いた通知を Daily Flow の中に表示します。確認するときは計測が自動で一時停止します。通知の内容は端末の中だけで扱い、保存や送信はしません。</p>
                     <p class="sub" id="listener-status">確認中…</p>
@@ -206,6 +213,6 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="app.js?v=132"></script>
+    <script src="app.js?v=133"></script>
 </body>
 </html>

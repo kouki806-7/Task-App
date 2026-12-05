@@ -381,3 +381,6 @@ dialog { box-sizing: border-box; max-width: calc(100vw - 20px); overflow-x: hidd
 .notifs-list .n-title, .notifs-list .n-head, .now-notif .nn-text { overflow-wrap: anywhere; }
 .notifs-list .n-head span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #overlay-status { white-space: pre-line; }
+.focus-row { align-items: center; gap: 8px; font-size: 0.9rem; }
+.focus-row input[type="text"] { width: 9em; }
+#focus-next { white-space: normal; }

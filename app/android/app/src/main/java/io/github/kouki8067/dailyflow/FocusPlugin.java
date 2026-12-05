@@ -5,6 +5,7 @@ import android.net.Uri;
 import android.Manifest;
 import android.app.Activity;
 import android.app.ActivityManager;
+import android.app.AlarmManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -16,6 +17,7 @@ import android.provider.Settings;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -298,5 +300,55 @@ public class FocusPlugin extends Plugin {
 
     private void cancelNotification() {
         NotificationManagerCompat.from(getContext()).cancel(NOTIFICATION_ID);
+    }
+
+    // ════════════════════════════════════════════════════════
+    // 予定で自動集中: 【集中】の予定が始まる時刻に Daily Flow を開く
+    //   scheduleFocus({ items: [{ at: エポックミリ秒, title }] })  — 前回の予約は置き換える
+    // ════════════════════════════════════════════════════════
+    private static final int FOCUS_REQ_BASE = 5000;
+    private static final int FOCUS_MAX = 12;
+
+    @PluginMethod
+    public void scheduleFocus(PluginCall call) {
+        if (!Trusted.check(this, call)) return;
+        Context ctx = getContext();
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) { call.reject("アラームを使えません"); return; }
+        // 前回の予約を取り消す
+        for (int i = 0; i < FOCUS_MAX; i++) {
+            PendingIntent old = PendingIntent.getBroadcast(ctx, FOCUS_REQ_BASE + i,
+                new Intent(ctx, FocusAlarmReceiver.class),
+                PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+            if (old != null) { am.cancel(old); old.cancel(); }
+        }
+        JSArray items = call.getArray("items", new JSArray());
+        boolean exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms();
+        int n = 0;
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < items.length() && n < FOCUS_MAX; i++) {
+            try {
+                org.json.JSONObject o = items.getJSONObject(i);
+                long at = o.getLong("at");
+                if (at <= now) continue;
+                Intent it = new Intent(ctx, FocusAlarmReceiver.class).putExtra("title", o.optString("title", ""));
+                PendingIntent pi = PendingIntent.getBroadcast(ctx, FOCUS_REQ_BASE + n, it,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+                else am.setWindow(AlarmManager.RTC_WAKEUP, at, 60 * 1000, pi);
+                n++;
+            } catch (Exception ignored) { }
+        }
+        JSObject r = new JSObject();
+        r.put("scheduled", n);
+        r.put("exact", exact);
+        call.resolve(r);
+    }
+
+    @Override
+    protected void handleOnResume() {
+        super.handleOnResume();
+        // 開いたら「集中の時間です」の通知は消す
+        try { NotificationManagerCompat.from(getContext()).cancel(FocusAlarmReceiver.NOTIFICATION_ID); } catch (Exception ignored) { }
     }
 }
