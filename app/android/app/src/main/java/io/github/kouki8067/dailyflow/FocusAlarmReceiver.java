@@ -15,7 +15,8 @@ import androidx.core.app.NotificationManagerCompat;
  * 【集中】の予定が始まる時刻に呼ばれ、Daily Flow を開く。
  * 開いたあとは画面側（app.js）が予定名で計測を始め、画面を固定する。
  * 自分で開けなかったとき（画面が消えている・Android の制限など）に備えて、
- * タップで開ける通知も出す（画面が消えていれば全画面で表示される）。
+ * タップで開ける通知も出す。
+ * （Play プロテクトに止められないよう、時刻ちょうどのアラーム・全画面通知の権限は使わない）
  */
 public class FocusAlarmReceiver extends BroadcastReceiver {
     static final String CHANNEL = "focus_start";
@@ -50,8 +51,7 @@ public class FocusAlarmReceiver extends BroadcastReceiver {
                 .setAutoCancel(true)
                 .setTimeoutAfter(15 * 60 * 1000)
                 .setColor(0xFFF97316)
-                .setContentIntent(pi)
-                .setFullScreenIntent(pi, true);
+                .setContentIntent(pi);
             NotificationManagerCompat.from(ctx).notify(NOTIFICATION_ID, b.build());
         } catch (SecurityException ignored) {
             // 通知が許可されていない

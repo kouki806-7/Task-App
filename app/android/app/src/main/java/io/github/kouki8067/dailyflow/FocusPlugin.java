@@ -323,7 +323,9 @@ public class FocusPlugin extends Plugin {
             if (old != null) { am.cancel(old); old.cancel(); }
         }
         JSArray items = call.getArray("items", new JSArray());
-        boolean exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms();
+        // 時刻ちょうどのアラーム権限は使わない（Play プロテクト対策）。
+        // Android 12 以降は開始時刻から最大1分の幅で鳴らす。
+        boolean exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S;
         int n = 0;
         long now = System.currentTimeMillis();
         for (int i = 0; i < items.length() && n < FOCUS_MAX; i++) {
