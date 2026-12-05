@@ -712,7 +712,9 @@
                     title: ev.summary || '予定', allDay,
                     startDate: allDay ? ev.start.date : ev.start.dateTime.substring(0, 10),
                     start: allDay ? '' : ev.start.dateTime.substring(11, 16),
-                    end: allDay ? '' : ev.end.dateTime.substring(11, 16)
+                    end: allDay ? '' : ev.end.dateTime.substring(11, 16),
+                    // 自分で作った予定か（他人から届いた招待は「予定で自動集中」の対象にしない）
+                    own: !ev.organizer || ev.organizer.self === true || !!(ev.creator && ev.creator.self)
                 });
             });
         }
@@ -1430,7 +1432,8 @@
     function focusEvents() {
         const te = state.settings.gsync && state.settings.gsync.todayEvents;
         if (!te || !Array.isArray(te.items)) return [];
-        return te.items.filter(e => !e.allDay && e.start && e.end && e.startDate && isFocusTitle(e.title)).map(e => {
+        // 他人の招待（own === false）は対象にしない。勝手に画面を固定させられないように
+        return te.items.filter(e => !e.allDay && e.start && e.end && e.startDate && e.own !== false && isFocusTitle(e.title)).map(e => {
             const start = new Date(`${e.startDate}T${e.start}:00`).getTime();
             let end = new Date(`${e.startDate}T${e.end}:00`).getTime();
             if (end <= start) end += 86400000;   // 日付をまたぐ予定

@@ -78,7 +78,8 @@ function getEvents_(timeMin, timeMax, calendars) {
         allDay: allDay,
         startDate: Utilities.formatDate(s, TZ, 'yyyy-MM-dd'),
         start: allDay ? '' : Utilities.formatDate(s, TZ, 'HH:mm'),
-        end: allDay ? '' : Utilities.formatDate(e, TZ, 'HH:mm')
+        end: allDay ? '' : Utilities.formatDate(e, TZ, 'HH:mm'),
+        own: ev.isOwnedByMe()   // 自分で作った予定か（他人の招待は「予定で自動集中」の対象にしない）
       });
     });
   });
