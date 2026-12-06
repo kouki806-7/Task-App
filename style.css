@@ -385,3 +385,5 @@ dialog { box-sizing: border-box; max-width: calc(100vw - 20px); overflow-x: hidd
 .focus-row input[type="text"] { width: 9em; }
 #focus-next { white-space: normal; }
 .now-extra { margin-top: 10px; }
+.now-extra { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.now-extra-label { font-size: 0.75rem; color: var(--muted); }

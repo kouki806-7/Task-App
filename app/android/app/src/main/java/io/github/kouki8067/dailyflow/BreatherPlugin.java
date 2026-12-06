@@ -34,22 +34,36 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * 息抜き（Notion だけ開ける時間）。
+ * 息抜き（Notion・respon・写真だけ開ける時間）。
  * 計測中に固定を外して Notion を開き、その間も計測は続ける。
  * Notion・ホーム画面・通知パネル以外のアプリが前に出たら、それを記録して Daily Flow を前に戻す
  * （画面側が、その時刻にさかのぼって計測を一時停止する）。
  * どのアプリが前にあるかは「使用状況へのアクセス」の許可で確かめる。
  *
  * JS: Capacitor.Plugins.Breather
- *   getStatus() → { notionInstalled, usageGranted, active, violation: { pkg, app, at } | null }
+ *   getStatus() → { apps: [{ key, pkg, label }], notionInstalled, usageGranted, active, violation }
  *   openUsageSettings()
- *   openNotion()            固定を外して Notion を開き、見張りを始める
+ *   openApp({ key })        固定を外して許可したアプリ（notion / respon / photos）を開き、見張りを始める
+ *   openNotion()            openApp({ key: 'notion' }) と同じ
  *   stop()                  見張りをやめる（Daily Flow に戻ったとき）
  *   addListener('violation', ({ pkg, app, at }) => ...)
  */
 @CapacitorPlugin(name = "Breather")
 public class BreatherPlugin extends Plugin {
     static final String NOTION = "notion.id";
+    /** 写真: Google フォトを優先し、なければ機種のギャラリー */
+    static final String[] PHOTOS = {
+        "com.google.android.apps.photos", "com.google.android.apps.photosgo",
+        "com.sec.android.gallery3d", "com.miui.gallery", "com.coloros.gallery3d",
+        "com.oneplus.gallery", "com.android.gallery3d", "com.sonyericsson.album", "jp.co.sharp.android.gallery"
+    };
+    /** 許可したアプリから開かれる、写真の選択・ファイル選択・共有・権限の確認などの画面（移っても止めない） */
+    static final String[] HELPERS = {
+        "com.android.systemui", "com.android.intentresolver",
+        "com.google.android.providers.media.module", "com.android.providers.media.module",
+        "com.google.android.documentsui", "com.android.documentsui",
+        "com.google.android.permissioncontroller", "com.android.permissioncontroller"
+    };
     private static final int NOTIFICATION_ID = 2004;
     private static final String CHANNEL = "breather";
 
@@ -74,6 +88,49 @@ public class BreatherPlugin extends Plugin {
     private boolean installed(String pkg) {
         try { getContext().getPackageManager().getPackageInfo(pkg, 0); return true; }
         catch (PackageManager.NameNotFoundException e) { return false; }
+    }
+
+    /** 起動できるアプリの中から、名前で探す（respon は配布元によって識別名が変わるため） */
+    private String findByLabel(java.util.regex.Pattern re) {
+        try {
+            PackageManager pm = getContext().getPackageManager();
+            Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            for (ResolveInfo ri : pm.queryIntentActivities(main, 0)) {
+                if (ri.activityInfo == null) continue;
+                String lb = String.valueOf(ri.loadLabel(pm));
+                if (re.matcher(lb).find() || re.matcher(ri.activityInfo.packageName).find()) return ri.activityInfo.packageName;
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    /** key → パッケージ名（入っていなければ null） */
+    private String resolve(String key) {
+        switch (key) {
+            case "notion":
+                return installed(NOTION) ? NOTION : null;
+            case "respon":
+                return findByLabel(java.util.regex.Pattern.compile("respon|レスポン", java.util.regex.Pattern.CASE_INSENSITIVE));
+            case "photos":
+                for (String p : PHOTOS) if (installed(p) && getContext().getPackageManager().getLaunchIntentForPackage(p) != null) return p;
+                return findByLabel(java.util.regex.Pattern.compile("^(フォト|写真|ギャラリー|アルバム|Photos|Gallery)$", java.util.regex.Pattern.CASE_INSENSITIVE));
+            default:
+                return null;
+        }
+    }
+
+    private com.getcapacitor.JSArray appsList() {
+        com.getcapacitor.JSArray arr = new com.getcapacitor.JSArray();
+        for (String key : new String[] { "notion", "respon", "photos" }) {
+            String pkg = resolve(key);
+            if (pkg == null) continue;
+            JSObject o = new JSObject();
+            o.put("key", key);
+            o.put("pkg", pkg);
+            o.put("label", label(pkg));
+            arr.put(o);
+        }
+        return arr;
     }
 
     private boolean usageGranted() {
@@ -117,9 +174,14 @@ public class BreatherPlugin extends Plugin {
         }
     }
 
-    /** Notion・Daily Flow・ホーム画面・通知パネル／最近使ったアプリは移ってもよい */
+    /** Notion・respon・写真・Daily Flow・ホーム画面・通知パネル・写真やファイルの選択画面は移ってもよい */
     private Set<String> buildAllowed() {
-        Set<String> s = new HashSet<>(Arrays.asList(NOTION, getContext().getPackageName(), "com.android.systemui"));
+        Set<String> s = new HashSet<>(Arrays.asList(getContext().getPackageName()));
+        s.addAll(Arrays.asList(HELPERS));
+        for (String key : new String[] { "notion", "respon", "photos" }) {
+            String p = resolve(key);
+            if (p != null) s.add(p);
+        }
         try {
             Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
             for (ResolveInfo ri : getContext().getPackageManager().queryIntentActivities(home, 0)) {
@@ -156,8 +218,8 @@ public class BreatherPlugin extends Plugin {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 NotificationManager nm = ctx.getSystemService(NotificationManager.class);
                 if (nm != null && nm.getNotificationChannel(CHANNEL) == null) {
-                    NotificationChannel ch = new NotificationChannel(CHANNEL, "息抜き（Notion）", NotificationManager.IMPORTANCE_HIGH);
-                    ch.setDescription("Notion 以外のアプリを開いて計測を止めたときの通知");
+                    NotificationChannel ch = new NotificationChannel(CHANNEL, "息抜き", NotificationManager.IMPORTANCE_HIGH);
+                    ch.setDescription("許可していないアプリを開いて計測を止めたときの通知");
                     nm.createNotificationChannel(ch);
                 }
             }
@@ -167,7 +229,7 @@ public class BreatherPlugin extends Plugin {
             NotificationCompat.Builder b = new NotificationCompat.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_timer)
                 .setContentTitle("計測を一時停止しました")
-                .setContentText("Notion 以外のアプリ（" + app + "）を開いたため。タップで Daily Flow に戻る")
+                .setContentText("許可していないアプリ（" + app + "）を開いたため。タップで Daily Flow に戻る")
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
                 .setTimeoutAfter(30 * 60 * 1000)
@@ -189,6 +251,8 @@ public class BreatherPlugin extends Plugin {
     public void getStatus(PluginCall call) {
         if (!Trusted.check(this, call)) return;
         JSObject r = new JSObject();
+        com.getcapacitor.JSArray apps = appsList();
+        r.put("apps", apps);
         r.put("notionInstalled", installed(NOTION));
         r.put("usageGranted", usageGranted());
         r.put("active", active);
@@ -218,11 +282,22 @@ public class BreatherPlugin extends Plugin {
     @PluginMethod
     public void openNotion(PluginCall call) {
         if (!Trusted.check(this, call)) return;
-        if (!installed(NOTION)) { call.reject("Notion が入っていません", "NOT_INSTALLED"); return; }
+        openKey("notion", call);
+    }
+
+    @PluginMethod
+    public void openApp(PluginCall call) {
+        if (!Trusted.check(this, call)) return;
+        openKey(call.getString("key", ""), call);
+    }
+
+    private void openKey(String key, PluginCall call) {
+        String pkg = resolve(key);
+        if (pkg == null) { call.reject("アプリが入っていません", "NOT_INSTALLED"); return; }
         if (!usageGranted()) { call.reject("使用状況へのアクセスが許可されていません", "NO_USAGE"); return; }
-        Intent launch = getContext().getPackageManager().getLaunchIntentForPackage(NOTION);
+        Intent launch = getContext().getPackageManager().getLaunchIntentForPackage(pkg);
         Activity act = getActivity();
-        if (launch == null || act == null) { call.reject("Notion を開けませんでした"); return; }
+        if (launch == null || act == null) { call.reject("アプリを開けませんでした"); return; }
         main.post(() -> {
             try {
                 ActivityManager am = (ActivityManager) getContext().getSystemService(Context.ACTIVITY_SERVICE);
@@ -233,7 +308,7 @@ public class BreatherPlugin extends Plugin {
                     launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     getContext().startActivity(launch);
                 } catch (Exception e) {
-                    call.reject("Notion を開けませんでした");
+                    call.reject("アプリを開けませんでした");
                     return;
                 }
                 allowed = buildAllowed();
@@ -241,7 +316,7 @@ public class BreatherPlugin extends Plugin {
                 lastQuery = System.currentTimeMillis();
                 active = true;
                 main.removeCallbacks(watch);
-                // Notion が前に出るまで少し待ってから見張りを始める
+                // アプリが前に出るまで少し待ってから見張りを始める
                 main.postDelayed(watch, 2000);
                 call.resolve();
             }, 400);

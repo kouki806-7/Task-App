@@ -17,7 +17,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=132">
+    <link rel="stylesheet" href="style.css?v=133">
     <!-- クラウド同期（Firebase） -->
     <!-- 外部のCDNではなく、このリポジトリに置いた複製を読む（vendor/README.md） -->
     <script src="vendor/firebase-10.11.0/firebase-app-compat.js"></script>
@@ -154,8 +154,8 @@
                     <p class="sub">計測中は、必ず画面が固定されます（ほかのアプリに切り替えられません）。一時停止・完了・破棄で解除されます。固定を自分で解除すると、計測は自動で一時停止します。</p>
                 </div>
                 <div class="notif-box">
-                    <span class="toggle-title">息抜き（Notion）</span>
-                    <p class="sub">計測中のバーの「📝 Notion を開く」で、計測を止めずに Notion だけ使えます。戻ってきたら固定し直します（「アプリを固定しますか？」は「OK」）。Notion 以外のアプリを開くと、その時点で計測を一時停止して Daily Flow に戻します。</p>
+                    <span class="toggle-title">息抜き（Notion・respon・写真）</span>
+                    <p class="sub">計測中のバーのボタンで、計測を止めずに Notion・respon・写真のアプリだけ使えます（3つの間は行き来できます）。Daily Flow に戻ってきたら固定し直します（「アプリを固定しますか？」は「OK」）。それ以外のアプリを開くと、その時点で計測を一時停止して Daily Flow に戻します。</p>
                     <p class="sub" id="breather-status">確認中…</p>
                     <div class="row"><button type="button" id="btn-usage-allow" class="btn secondary small">使用状況へのアクセスを許可する</button></div>
                 </div>
@@ -219,6 +219,6 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="app.js?v=135"></script>
+    <script src="app.js?v=136"></script>
 </body>
 </html>

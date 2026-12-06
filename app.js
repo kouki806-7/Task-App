@@ -1541,20 +1541,29 @@
     }
     let breatherAway = 0;              // Notion を開きに行った時刻（固定が外れても一時停止しない）
     let breatherInfo = { notionInstalled: false };
+    const BREATHER_ICONS = { notion: '📝', respon: '📋', photos: '🖼' };
+    const BREATHER_NAMES = { notion: 'Notion', respon: 'respon', photos: '写真' };
+    function breatherApps() {
+        if (Array.isArray(breatherInfo.apps)) return breatherInfo.apps;
+        // 1.0.19 のアプリは Notion だけ
+        return breatherInfo.notionInstalled ? [{ key: 'notion', label: 'Notion' }] : [];
+    }
     function breatherHtml() {
         const B = breatherPlugin();
-        if (!B || typeof B.openNotion !== 'function' || !breatherInfo.notionInstalled || !state.timer.isRunning) return '';
-        return `<div class="now-extra"><button type="button" class="nm-mode" data-act="notion">📝 Notion を開く（計測は止まりません）</button></div>`;
+        const apps = breatherApps();
+        if (!B || typeof B.openNotion !== 'function' || !apps.length || !state.timer.isRunning) return '';
+        return `<div class="now-extra"><span class="now-extra-label">計測を止めずに開く：</span>${apps.map(a =>
+            `<button type="button" class="nm-mode" data-act="breather" data-key="${esc(a.key)}">${BREATHER_ICONS[a.key] || '📱'} ${esc(BREATHER_NAMES[a.key] || a.label)}</button>`).join('')}</div>`;
     }
     async function refreshBreather() {
         const B = breatherPlugin();
         if (!B || typeof B.getStatus !== 'function') return null;
         try {
             const r = await B.getStatus();
-            const before = breatherInfo.notionInstalled;
+            const before = JSON.stringify(breatherApps());
             breatherInfo = r;
             if (r.violation) handleBreatherViolation(r.violation);
-            if (before !== !!r.notionInstalled) renderNowBar();
+            if (before !== JSON.stringify(breatherApps())) renderNowBar();
             return r;
         } catch (e) { return null; }
     }
@@ -1569,23 +1578,27 @@
             t.accumulatedSeconds = Math.max(0, (t.accumulatedSeconds || 0) - extra);
             save(); render();
         }
-        toast(`Notion 以外のアプリ（${v.app || v.pkg}）を開いたので、その時点で計測を一時停止しました`);
+        toast(`許可していないアプリ（${v.app || v.pkg}）を開いたので、その時点で計測を一時停止しました`);
     }
-    async function openNotion() {
+    async function openBreather(key) {
         const B = breatherPlugin();
         if (!B) return;
         const st = await refreshBreather();
         if (!st) return;
-        if (!st.notionInstalled) { toast('Notion が入っていません'); return; }
+        const name = BREATHER_NAMES[key] || key;
+        if (!breatherApps().some(a => a.key === key)) { toast(`${name} が入っていません`); return; }
         if (!st.usageGranted) {
-            if (confirm('Notion を開いている間に、ほかのアプリへ移っていないかを確かめるため、「使用状況へのアクセス」で Daily Flow を許可してください。\n\n設定画面を開きますか？')) {
+            if (confirm(`${name} を開いている間に、ほかのアプリへ移っていないかを確かめるため、「使用状況へのアクセス」で Daily Flow を許可してください。\n\n設定画面を開きますか？`)) {
                 try { await B.openUsageSettings(); } catch (e) { toast(e.message || '設定画面を開けませんでした'); }
             }
             return;
         }
         breatherAway = Date.now();
-        try { await B.openNotion(); }
-        catch (e) { breatherAway = 0; toast(e && e.message ? e.message : 'Notion を開けませんでした'); }
+        try {
+            if (typeof B.openApp === 'function') await B.openApp({ key });
+            else await B.openNotion();
+        }
+        catch (e) { breatherAway = 0; toast(e && e.message ? e.message : `${name} を開けませんでした`); }
     }
     function initBreather() {
         const B = breatherPlugin();
@@ -2012,7 +2025,7 @@
                 case 'notif-open': openNotification(el.dataset.key); break;
                 case 'notif-toggle': toggleNotif(el.dataset.key); break;
                 case 'media': mediaControl(el.dataset.pkg, el.dataset.cmd); break;
-                case 'notion': openNotion(); break;
+                case 'breather': openBreather(el.dataset.key); break;
                 case 'r-skip': setRoutineSkip(id, true); break;
                 case 'r-unskip': setRoutineSkip(id, false); break;
                 case 'r-remove': rDraft = rDraft.filter(r => r.id !== id); rSelected.delete(id); renderRoutines(); break;
@@ -2209,8 +2222,9 @@
             const r = await refreshBreather();
             if (!r) { el.textContent = '状態を確認できませんでした'; return; }
             $('btn-usage-allow').hidden = !!r.usageGranted;
-            el.textContent = !r.notionInstalled ? '✕ Notion が入っていません'
-                : r.usageGranted ? '✓ 使えます'
+            const names = breatherApps().map(a => BREATHER_NAMES[a.key] || a.label).join('・');
+            el.textContent = !names ? '✕ 対象のアプリ（Notion・respon・写真）が見つかりません'
+                : r.usageGranted ? `✓ 使えます（${names}）`
                 : '✕ 「使用状況へのアクセス」で Daily Flow を許可してください（オンにできないときは「制限付き設定を許可」をしてから）';
         }
         $('btn-usage-allow').addEventListener('click', async () => {
