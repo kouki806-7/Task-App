@@ -14,6 +14,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NotifPlugin.class);
         // 音楽アプリ（Spotify・Amazon Music）の再生操作
         registerPlugin(MediaPlugin.class);
+        // 息抜き（Notion だけ開ける時間）
+        registerPlugin(BreatherPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

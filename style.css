@@ -384,3 +384,4 @@ dialog { box-sizing: border-box; max-width: calc(100vw - 20px); overflow-x: hidd
 .focus-row { align-items: center; gap: 8px; font-size: 0.9rem; }
 .focus-row input[type="text"] { width: 9em; }
 #focus-next { white-space: normal; }
+.now-extra { margin-top: 10px; }

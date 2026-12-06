@@ -1528,6 +1528,82 @@
         document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { autoFocusTick(); armAutoFocus(); } });
     }
 
+
+    // ════════════════════════════════════════════════════════
+    // 息抜き（Notion だけ開ける時間）: 計測は止めずに Notion を開く。
+    // Notion 以外のアプリを開いたら、その時刻にさかのぼって計測を一時停止する。
+    // ════════════════════════════════════════════════════════
+    function breatherPlugin() {
+        if (!isNativeApp()) return null;
+        const P = Capacitor.Plugins && Capacitor.Plugins.Breather;
+        if (P) return P;
+        return typeof Capacitor.registerPlugin === 'function' ? Capacitor.registerPlugin('Breather') : null;
+    }
+    let breatherAway = 0;              // Notion を開きに行った時刻（固定が外れても一時停止しない）
+    let breatherInfo = { notionInstalled: false };
+    function breatherHtml() {
+        const B = breatherPlugin();
+        if (!B || typeof B.openNotion !== 'function' || !breatherInfo.notionInstalled || !state.timer.isRunning) return '';
+        return `<div class="now-extra"><button type="button" class="nm-mode" data-act="notion">📝 Notion を開く（計測は止まりません）</button></div>`;
+    }
+    async function refreshBreather() {
+        const B = breatherPlugin();
+        if (!B || typeof B.getStatus !== 'function') return null;
+        try {
+            const r = await B.getStatus();
+            const before = breatherInfo.notionInstalled;
+            breatherInfo = r;
+            if (r.violation) handleBreatherViolation(r.violation);
+            if (before !== !!r.notionInstalled) renderNowBar();
+            return r;
+        } catch (e) { return null; }
+    }
+    // Notion 以外を開いた: その時刻にさかのぼって一時停止
+    function handleBreatherViolation(v) {
+        if (!v || !breatherAway) return;
+        breatherAway = 0;
+        const t = state.timer;
+        if (t.taskId && t.isRunning) {
+            toggleTimer(t.taskId);
+            const extra = Math.max(0, Math.floor((Date.now() - (Number(v.at) || Date.now())) / 1000));
+            t.accumulatedSeconds = Math.max(0, (t.accumulatedSeconds || 0) - extra);
+            save(); render();
+        }
+        toast(`Notion 以外のアプリ（${v.app || v.pkg}）を開いたので、その時点で計測を一時停止しました`);
+    }
+    async function openNotion() {
+        const B = breatherPlugin();
+        if (!B) return;
+        const st = await refreshBreather();
+        if (!st) return;
+        if (!st.notionInstalled) { toast('Notion が入っていません'); return; }
+        if (!st.usageGranted) {
+            if (confirm('Notion を開いている間に、ほかのアプリへ移っていないかを確かめるため、「使用状況へのアクセス」で Daily Flow を許可してください。\n\n設定画面を開きますか？')) {
+                try { await B.openUsageSettings(); } catch (e) { toast(e.message || '設定画面を開けませんでした'); }
+            }
+            return;
+        }
+        breatherAway = Date.now();
+        try { await B.openNotion(); }
+        catch (e) { breatherAway = 0; toast(e && e.message ? e.message : 'Notion を開けませんでした'); }
+    }
+    function initBreather() {
+        const B = breatherPlugin();
+        if (!B || typeof B.getStatus !== 'function') return;
+        refreshBreather();
+        try { B.addListener('violation', v => handleBreatherViolation(v)); } catch (e) { /* ignore */ }
+        document.addEventListener('visibilitychange', async () => {
+            if (document.visibilityState !== 'visible') return;
+            await refreshBreather();            // 離れている間の違反を受け取る
+            if (breatherAway) {
+                // Notion から戻ってきた: 見張りをやめて、計測中なら固定し直す
+                breatherAway = 0;
+                try { await B.stop(); } catch (e) { /* ignore */ }
+                if (state.timer.isRunning) { nativeSig = ''; nativeWasRunning = false; syncNative(); }
+            }
+        });
+    }
+
     function renderBell() {
         const btn = $('btn-notifs');
         if (!btn) return;
@@ -1609,6 +1685,8 @@
         if (!Focus || typeof Focus.getState !== 'function' || !t.isRunning) { pinSeen = false; notPinnedSince = 0; return; }
         // 音楽アプリを開きに行っている間は、固定が外れていても一時停止しない
         if (mediaLaunching && Date.now() - mediaLaunching < 180000) { pinSeen = false; notPinnedSince = 0; return; }
+        // Notion で息抜き中も、固定が外れていても一時停止しない（Notion 以外を開いたら別に止める）
+        if (breatherAway) { pinSeen = false; notPinnedSince = 0; return; }
         try {
             const r = await Focus.getState();
             if (r.pinned) { pinSeen = true; notPinnedSince = 0; return; }
@@ -1752,7 +1830,7 @@
                 <button type="button" class="btn secondary" data-act="timer" data-id="${esc(task.id)}">${t.isRunning ? '一時停止' : '再開'}</button>
                 ${t.isRunning ? '' : `<button type="button" class="btn secondary" data-act="discard" data-id="${esc(task.id)}">破棄</button>`}
                 <button type="button" class="btn primary" data-act="finish">完了して記録</button>
-            </div>${mediaHtml()}${notifPreviewHtml()}`;
+            </div>${breatherHtml()}${mediaHtml()}${notifPreviewHtml()}`;
     }
     function notifPreviewHtml() {
         if (!isNativeApp()) return '';
@@ -1934,6 +2012,7 @@
                 case 'notif-open': openNotification(el.dataset.key); break;
                 case 'notif-toggle': toggleNotif(el.dataset.key); break;
                 case 'media': mediaControl(el.dataset.pkg, el.dataset.cmd); break;
+                case 'notion': openNotion(); break;
                 case 'r-skip': setRoutineSkip(id, true); break;
                 case 'r-unskip': setRoutineSkip(id, false); break;
                 case 'r-remove': rDraft = rDraft.filter(r => r.id !== id); rSelected.delete(id); renderRoutines(); break;
@@ -2025,7 +2104,7 @@
                 ? `接続中${g.calendarId ? `（実績の登録先: 「${REC_CAL_NAME}」）` : ''}`
                 : '未接続（今日の予定の「Googleと同期」から接続します）';
             $('app-settings').hidden = !isNativeApp();
-            if (isNativeApp()) { refreshNotifStatus(); refreshListenerStatus(); refreshOverlayStatus(); renderFocusSettings(); }
+            if (isNativeApp()) { refreshNotifStatus(); refreshListenerStatus(); refreshOverlayStatus(); renderFocusSettings(); renderBreatherSettings(); }
             $('app-version').textContent = `画面の版: ${PAGE_VERSION}${isNativeApp() ? '（アプリ版）' : ''}`;
             const gas = state.settings.gas || state.settings.gasDraft || {};
             $('gas-key').value = gas.key || '';
@@ -2119,6 +2198,24 @@
             const M = mediaPlugin();
             try { await M.openOverlaySettings(); } catch (e) { toast(e.message || '設定画面を開けませんでした'); }
         });
+        async function renderBreatherSettings() {
+            const B = breatherPlugin();
+            const el = $('breather-status');
+            if (!B || typeof B.getStatus !== 'function') {
+                el.textContent = 'この機能を使うには、アプリを新しい版に更新してください（Releases から daily-flow.apk を入れ直す）。';
+                $('btn-usage-allow').hidden = true;
+                return;
+            }
+            const r = await refreshBreather();
+            if (!r) { el.textContent = '状態を確認できませんでした'; return; }
+            $('btn-usage-allow').hidden = !!r.usageGranted;
+            el.textContent = !r.notionInstalled ? '✕ Notion が入っていません'
+                : r.usageGranted ? '✓ 使えます'
+                : '✕ 「使用状況へのアクセス」で Daily Flow を許可してください（オンにできないときは「制限付き設定を許可」をしてから）';
+        }
+        $('btn-usage-allow').addEventListener('click', async () => {
+            try { await breatherPlugin().openUsageSettings(); } catch (e) { toast(e.message || '設定画面を開けませんでした'); }
+        });
         function renderFocusSettings() {
             const f = autoFocusSettings();
             $('focus-enabled').checked = f.enabled;
@@ -2153,7 +2250,7 @@
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible' && isNativeApp()) {
                 refreshNotifs();
-                if ($('settings-dialog').open) { refreshNotifStatus(); refreshListenerStatus(); refreshOverlayStatus(); }
+                if ($('settings-dialog').open) { refreshNotifStatus(); refreshListenerStatus(); refreshOverlayStatus(); renderBreatherSettings(); }
             }
         });
 
@@ -2327,6 +2424,7 @@
     initNotifs();
     initMedia();
     initAutoFocus();
+    initBreather();
     // 中継スクリプトがあれば、開いた時点で自動で読み込む（ログイン不要）
     if (googleReady()) setTimeout(() => syncAll(), 300);
     // アプリ版: 端末間同期にまだログインしていなければ、Google の許可を使って自動でログインする
