@@ -1539,7 +1539,16 @@
         if (P) return P;
         return typeof Capacitor.registerPlugin === 'function' ? Capacitor.registerPlugin('Breather') : null;
     }
-    let breatherAway = 0;              // Notion を開きに行った時刻（固定が外れても一時停止しない）
+    let breatherAway = 0;              // Notion などを開きに行った時刻（固定が外れても一時停止しない）
+    // 設定画面（許可の設定など）を開く。計測中で画面を固定していても、計測は止めずに
+    // 一瞬だけ固定を外して開き（アプリ側で外す）、戻ってきたら固定し直す。
+    async function openSystemSettings(fn, failMsg) {
+        const B = breatherPlugin();
+        const keep = isNativeApp() && state.timer.isRunning && !!B && typeof B.getStatus === 'function';
+        if (keep) breatherAway = Date.now();
+        try { await fn(); }
+        catch (e) { if (keep) breatherAway = 0; toast(e && e.message ? e.message : failMsg); }
+    }
     let breatherInfo = { notionInstalled: false };
     const BREATHER_ICONS = { notion: '📝', respon: '📋', photos: '🖼' };
     const BREATHER_NAMES = { notion: 'Notion', respon: 'respon', photos: '写真' };
@@ -1589,7 +1598,7 @@
         if (!breatherApps().some(a => a.key === key)) { toast(`${name} が入っていません`); return; }
         if (!st.usageGranted) {
             if (confirm(`${name} を開いている間に、ほかのアプリへ移っていないかを確かめるため、「使用状況へのアクセス」で Daily Flow を許可してください。\n\n設定画面を開きますか？`)) {
-                try { await B.openUsageSettings(); } catch (e) { toast(e.message || '設定画面を開けませんでした'); }
+                await openSystemSettings(() => B.openUsageSettings(), '設定画面を開けませんでした');
             }
             return;
         }
@@ -2172,7 +2181,7 @@
             } catch (e) { notifError(e); }
         });
         $('btn-notif-settings').addEventListener('click', async () => {
-            try { await notifCall('openNotificationSettings'); } catch (e) { notifError(e); }
+            await openSystemSettings(() => notifCall('openNotificationSettings'), '設定画面を開けませんでした');
         });
         // ほかのアプリの通知を読み取る許可
         async function refreshListenerStatus() {
@@ -2209,7 +2218,7 @@
         }
         $('btn-overlay-allow').addEventListener('click', async () => {
             const M = mediaPlugin();
-            try { await M.openOverlaySettings(); } catch (e) { toast(e.message || '設定画面を開けませんでした'); }
+            await openSystemSettings(() => M.openOverlaySettings(), '設定画面を開けませんでした');
         });
         async function renderBreatherSettings() {
             const B = breatherPlugin();
@@ -2228,7 +2237,7 @@
                 : '✕ 「使用状況へのアクセス」で Daily Flow を許可してください（オンにできないときは「制限付き設定を許可」をしてから）';
         }
         $('btn-usage-allow').addEventListener('click', async () => {
-            try { await breatherPlugin().openUsageSettings(); } catch (e) { toast(e.message || '設定画面を開けませんでした'); }
+            await openSystemSettings(() => breatherPlugin().openUsageSettings(), '設定画面を開けませんでした');
         });
         function renderFocusSettings() {
             const f = autoFocusSettings();
@@ -2253,11 +2262,11 @@
         $('focus-mark').addEventListener('change', saveFocusSettings);
         $('btn-listener-allow').addEventListener('click', async () => {
             const N = notifPlugin();
-            try { await N.openAccessSettings(); } catch (e) { toast(e.message || '設定画面を開けませんでした'); }
+            await openSystemSettings(() => N.openAccessSettings(), '設定画面を開けませんでした');
         });
         $('btn-listener-appinfo').addEventListener('click', async () => {
             const N = notifPlugin();
-            try { await N.openAppInfo(); } catch (e) { toast(e.message || 'アプリ情報を開けませんでした'); }
+            await openSystemSettings(() => N.openAppInfo(), 'アプリ情報を開けませんでした');
         });
 
         // 通知の設定画面から戻ってきたら、状態を確認し直す

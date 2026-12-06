@@ -151,6 +151,7 @@ public class FocusPlugin extends Plugin {
     @PluginMethod
     public void openNotificationSettings(PluginCall call) {
         if (!Trusted.check(this, call)) return;
+        Pin.release(this);   // 固定中は設定画面を開けないので外す（計測は続く。戻ったら画面側が固定し直す）
         Context ctx = getContext();
         Intent i;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

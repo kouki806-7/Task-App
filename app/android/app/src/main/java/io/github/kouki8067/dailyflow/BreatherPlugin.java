@@ -265,6 +265,7 @@ public class BreatherPlugin extends Plugin {
     @PluginMethod
     public void openUsageSettings(PluginCall call) {
         if (!Trusted.check(this, call)) return;
+        Pin.release(this);   // 固定中は設定画面を開けないので外す（計測は続く。戻ったら画面側が固定し直す）
         try {
             Intent i = new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) i.setData(Uri.parse("package:" + getContext().getPackageName()));

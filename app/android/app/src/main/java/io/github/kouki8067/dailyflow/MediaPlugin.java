@@ -526,6 +526,7 @@ public class MediaPlugin extends Plugin {
     @PluginMethod
     public void openOverlaySettings(PluginCall call) {
         if (!Trusted.check(this, call)) return;
+        Pin.release(this);   // 固定中は設定画面を開けないので外す（計測は続く。戻ったら画面側が固定し直す）
         try {
             Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:" + getContext().getPackageName()));
