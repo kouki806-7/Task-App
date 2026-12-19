@@ -868,6 +868,8 @@
                 : (data.error || '中継スクリプトでエラーが起きました'));
         }
         if (data.email) state.settings.gas.email = data.email;
+        // iPad のショートカット用の鍵（計測中かを on / off で返すだけ）。いつもの同期で受け取っておく
+        if (data.ipadKey && data.ipadKey !== state.settings.gas.ipadKey) { state.settings.gas.ipadKey = data.ipadKey; save(true); }
         return data;
     }
 
@@ -2252,7 +2254,26 @@
             $('gas-key').value = gas.key || '';
             $('gas-url').value = gas.url || '';
             renderGasStatus();
+            renderIpadUrl(true);
             dlg.showModal();
+        };
+        const ipadUrl = () => {
+            const gas = state.settings.gas;
+            if (!gasReady() || !gas.ipadKey) return '';
+            return `${gas.url}${gas.url.includes('?') ? '&' : '?'}action=focusState&ipad=${encodeURIComponent(gas.ipadKey)}`;
+        };
+        // 鍵をまだ受け取っていなければ、その場で中継スクリプトに聞く（古いスクリプトなら更新を案内）
+        const renderIpadUrl = async (fetchIfMissing) => {
+            $('ipad-url').value = ipadUrl();
+            if (!gasReady()) { $('ipad-status').textContent = '中継スクリプトを設定すると使えます'; return; }
+            if (ipadUrl()) { $('ipad-status').textContent = '✓ 準備できています。あとは iPad でショートカットの自動化を作るだけです'; return; }
+            if (!fetchIfMissing) return;
+            $('ipad-status').textContent = '確認中…';
+            try {
+                await gasCall('ping');
+                if (ipadUrl()) renderIpadUrl(false);
+                else $('ipad-status').textContent = '中継スクリプトが古いままです。設定手順の1（Code.gs を貼り直して新バージョンでデプロイ）をしてください';
+            } catch (e) { $('ipad-status').textContent = '✕ ' + e.message; }
         };
         const renderGasStatus = (msg) => {
             const gas = state.settings.gas || {};
@@ -2435,22 +2456,10 @@
             window.open(`${url}${url.includes('?') ? '&' : '?'}action=ping&key=${encodeURIComponent(key)}`, '_blank', 'noopener');
         });
         // iPad のショートカットに貼る URL（計測中かを on / off で返すだけ。合言葉は含めない）
-        $('btn-ipad-url').addEventListener('click', async () => {
-            if (!gasReady()) { toast('先に中継スクリプトを設定してください'); return; }
-            $('ipad-status').textContent = '確認中…';
-            try {
-                const data = await gasCall('ping');
-                if (!data.ipadKey) throw new Error('中継スクリプトが古いままです。gas/Code.gs を貼り直して「新バージョン」でデプロイしてください');
-                const url = state.settings.gas.url;
-                $('ipad-url').value = `${url}${url.includes('?') ? '&' : '?'}action=focusState&ipad=${encodeURIComponent(data.ipadKey)}`;
-                $('ipad-status').textContent = '↓ このURLを iPad のショートカットの「URLの内容を取得」に貼ります';
-                reportFocus();
-            } catch (e) { $('ipad-status').textContent = '✕ ' + e.message; }
-        });
         $('btn-ipad-copy').addEventListener('click', async () => {
             const v = $('ipad-url').value;
-            if (!v) { toast('先に「iPad 用のURLを表示」を押してください'); return; }
-            try { await navigator.clipboard.writeText(v); toast('コピーしました'); }
+            if (!v) { toast(gasReady() ? '中継スクリプトを新しくしてください（設定手順の1）' : '先に中継スクリプトを設定してください'); return; }
+            try { await navigator.clipboard.writeText(v); toast('コピーしました。ショートカットの「URLの内容を取得」に貼ってください'); }
             catch (e) { $('ipad-url').select(); toast('コピーできませんでした。選択した文字を長押しでコピーしてください'); }
         });
         $('btn-gas-clear').addEventListener('click', () => {

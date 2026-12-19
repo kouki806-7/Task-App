@@ -55,6 +55,7 @@ function handle_(p, body) {
         return json_({
           ok: true,
           email: Session.getEffectiveUser().getEmail(),
+          ipadKey: ipadKey_(),
           events: safe_(() => getEvents_(p.timeMin, p.timeMax, p.calendars)),
           tasks: safe_(() => getTasks_(p.updatedMin))
         });
