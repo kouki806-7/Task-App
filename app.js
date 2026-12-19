@@ -1437,9 +1437,9 @@
                     <span class="nm-title">${title}</span>
                 </div>
                 <div class="nm-btns">
-                    <button type="button" class="nm-btn" data-act="media" data-pkg="${esc(m.pkg)}" data-cmd="prev" aria-label="前の曲" ${m.canPrev ? '' : 'disabled'}>⏮</button>
+                    ${m.active ? `<button type="button" class="nm-btn" data-act="media" data-pkg="${esc(m.pkg)}" data-cmd="prev" aria-label="前の曲" ${m.canPrev ? '' : 'disabled'}>⏮</button>` : ''}
                     <button type="button" class="nm-btn main" data-act="media" data-pkg="${esc(m.pkg)}" data-cmd="toggle" aria-label="${m.playing ? '一時停止' : '再生'}" ${starting ? 'disabled' : ''}>${m.playing ? '⏸' : '▶'}</button>
-                    <button type="button" class="nm-btn" data-act="media" data-pkg="${esc(m.pkg)}" data-cmd="next" aria-label="次の曲" ${m.canNext ? '' : 'disabled'}>⏭</button>
+                    ${m.active ? `<button type="button" class="nm-btn" data-act="media" data-pkg="${esc(m.pkg)}" data-cmd="next" aria-label="次の曲" ${m.canNext ? '' : 'disabled'}>⏭</button>` : ''}
                 </div>
                 ${modesHtml(m)}
             </div>`;
@@ -1893,11 +1893,9 @@
         $('schedule-panel').innerHTML = `
             <div class="panel-head">
                 <h2>今日の予定</h2>
-                <div class="head-actions">
-                    <span class="muted small-text">${status}</span>
-                    <button type="button" class="btn secondary small" data-act="sync" ${busy ? 'disabled' : ''}>⟳ Googleと同期</button>
-                </div>
+                <button type="button" class="btn secondary small" data-act="sync" ${busy ? 'disabled' : ''}>⟳ Googleと同期</button>
             </div>
+            <p class="sync-status">${status}</p>
             ${marks ? `<div class="srcs">${marks}</div>` : ''}
             ${body}${rec}
             ${problems ? `<div class="problems">${problems}</div>` : ''}

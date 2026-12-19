@@ -391,3 +391,58 @@ dialog { box-sizing: border-box; max-width: calc(100vw - 20px); overflow-x: hidd
 .now-pin { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 0.8rem; color: var(--muted, #666); min-width: 0; }
 .now-pin span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .now-pin .btn { flex: none; }
+
+/* ══ 見やすさの調整（2026-12） ═══════════════════════════ */
+/* 予定の同期の状態は見出しの下に1行で */
+.sync-status { margin: -6px 0 10px; font-size: 0.76rem; color: var(--muted); }
+.srcs { margin-top: 0; }
+/* 予定: 時刻の列を細くし、終わった予定も読める濃さに */
+.events li { padding: 8px 12px; gap: 10px; }
+.events .time { min-width: 84px; }
+.events li.past { opacity: .55; }
+.events li.past span:last-child { text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, 0.3); }
+/* 設定: 合言葉の欄（password）にも同じ見た目を */
+.settings input[type=password] {
+    width: 100%; max-width: 100%; padding: 9px 12px; border-radius: var(--r-sm); font-size: 0.85rem;
+    background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border); color: var(--text);
+}
+.settings input[type=text]:focus, .settings input[type=password]:focus, .fb-config textarea:focus { border-color: var(--primary); outline: none; }
+/* 設定: 項目ごとに区切り線を入れて、どこからどこまでか分かるように */
+.settings h3 { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+.settings .sub { font-size: 0.85rem; line-height: 1.6; }
+.notif-box { padding: 12px; border-radius: var(--r-md); background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border); }
+.settings .row.end { position: sticky; bottom: -22px; margin: 8px -22px -22px; padding: 12px 22px; background: #141414; border-top: 1px solid var(--border); }
+/* 完了の開閉マーク（▸ がフォントで向きが変わるので線で描く） */
+.done-box summary::before {
+    content: ''; width: 7px; height: 7px; border: solid var(--muted); border-width: 0 2px 2px 0;
+    transform: rotate(-45deg); margin: 0 3px 0 1px;
+}
+.done-box[open] summary::before { transform: rotate(45deg); }
+/* 計測中バー: 「計測を止めずに開く」はラベルを1行目、ボタンを2行目に */
+.now-extra-label { flex-basis: 100%; }
+.nm-mode { padding: 5px 11px; font-size: 0.78rem; }
+/* 毎日のタスク: 並べ替えの ▲▼ を押しやすく */
+.r-move button { font-size: 0.75rem; padding: 4px 6px; color: #d4d4d8; }
+
+@media (max-width: 820px) {
+    /* スマホでは、よく使う「タスク・計測」を予定より上に */
+    #view-today > .panel:not(#schedule-panel) { order: -1; }
+    .panel { padding: 16px 14px; }
+}
+@media (max-width: 520px) {
+    /* ヘッダー: 日付とボタンを同じ行に（同期の表示は2行目） */
+    .top {
+        display: grid; grid-template-columns: minmax(0, 1fr) auto 36px; column-gap: 6px; row-gap: 4px;
+        grid-template-areas: "title bell gear" "sub cloud cloud"; align-items: center; margin-bottom: 14px;
+    }
+    .top > div:first-child, .top-right { display: contents; }
+    .top h1 { grid-area: title; font-size: 1.45rem; min-width: 0; }
+    .top .sub { grid-area: sub; }
+    #btn-notifs { grid-area: bell; justify-self: end; }
+    #btn-settings { grid-area: gear; }
+    .top-right .cloud-status { grid-area: cloud; justify-self: end; margin: 0; padding: 3px 10px; font-size: 0.74rem; }
+    /* 音楽: ボタンを少し小さくして曲名を読めるように */
+    .nm-btn { width: 36px; height: 36px; font-size: 0.9rem; }
+    .nm-btn.main { width: 42px; height: 42px; }
+    .now-time { font-size: 1.7rem; }
+}
