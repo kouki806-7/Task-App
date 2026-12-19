@@ -1181,6 +1181,54 @@
     }
     let nativeSig = '';          // 前回 Android に伝えた状態
     let nativeWasRunning = false;
+    let nativePinned = false;    // いま画面が固定されているか（2秒ごとに確かめる）
+
+    // ── 固定を任意で外す（【集中】の予定以外のタスク） ──
+    //   【集中】の予定から始まった計測は今まで通り固定を強制する。
+    //   それ以外のタスクは、始めたときに固定するが、外しても計測は止めない。
+    //   外した計測（タスクと開始時刻の組）は、再開するまで固定し直さない。
+    const PIN_OFF_KEY = 'daily_flow_pinoff';     // 端末ごとの状態（クラウドには送らない）
+    const isForcedPinTask = task => !!task && (!!task.focusKey || task.tag === '集中');
+    const pinRunKey = () => { const t = state.timer; return t.isRunning && t.taskId ? `${t.taskId}|${t.startTime}` : ''; };
+    function pinOffNow() {
+        const k = pinRunKey();
+        if (!k) return false;
+        try { return localStorage.getItem(PIN_OFF_KEY) === k; } catch (e) { return false; }
+    }
+    function setPinOff(on) {
+        try {
+            if (on && pinRunKey()) localStorage.setItem(PIN_OFF_KEY, pinRunKey());
+            else localStorage.removeItem(PIN_OFF_KEY);
+        } catch (e) { /* ignore */ }
+    }
+    function currentTimerTask() {
+        const t = state.timer;
+        return t.taskId ? state.tasks.find(x => x.id === t.taskId) : null;
+    }
+    // 計測を止めずに固定だけ外す（アプリ側の「一時停止」で外して、すぐ計測中に戻す）
+    async function unpinKeepRunning() {
+        const Focus = focusPlugin();
+        const task = currentTimerTask();
+        if (!Focus || !state.timer.isRunning || !task || isForcedPinTask(task)) return;
+        setPinOff(true);
+        const sec = elapsed();
+        try {
+            await Focus.update({ state: 'paused', title: task.text, startedAt: 0, elapsedText: fmtTimer(sec), startLock: false });
+            await Focus.update({ state: 'running', title: task.text, startedAt: Math.round(Date.now() - elapsed() * 1000), elapsedText: fmtTimer(elapsed()), startLock: false });
+        } catch (e) { console.warn('[focus]', e); }
+        nativePinned = false;
+        nativeSig = ''; nativeWasRunning = true;   // 次の syncNative で状態だけ送り直す（固定はしない）
+        syncNative();
+        renderNowBar();
+        toast('画面の固定を外しました。計測は続いています');
+    }
+    function repinNow() {
+        const task = currentTimerTask();
+        if (!focusPlugin() || !state.timer.isRunning || !task) return;
+        setPinOff(false);
+        nativeSig = ''; nativeWasRunning = false;   // 固定し直す（「アプリを固定しますか？」が出る）
+        syncNative();
+    }
     function syncNative() {
         const Focus = focusPlugin();
         if (!Focus) return;
@@ -1194,7 +1242,7 @@
         if (sig === nativeSig) return;
         // 計測中は必ず画面を固定する（計測を始めたとき・計測中にアプリを開き直したとき）
         const firstCall = nativeSig === '';
-        const startLock = st === 'running' && (!nativeWasRunning || firstCall);
+        const startLock = st === 'running' && (!nativeWasRunning || firstCall) && !(pinOffNow() && !isForcedPinTask(task));
         nativeSig = sig;
         nativeWasRunning = st === 'running';
         Focus.update({ state: st, title: task ? task.text : '', startedAt, elapsedText: fmtTimer(sec), startLock })
@@ -1704,14 +1752,31 @@
     setInterval(async () => {
         const Focus = focusPlugin();
         const t = state.timer;
-        if (!Focus || typeof Focus.getState !== 'function' || !t.isRunning) { pinSeen = false; notPinnedSince = 0; return; }
+        if (!Focus || typeof Focus.getState !== 'function' || !t.isRunning) { pinSeen = false; notPinnedSince = 0; if (nativePinned) { nativePinned = false; renderNowBar(); } return; }
         // 音楽アプリを開きに行っている間は、固定が外れていても一時停止しない
         if (mediaLaunching && Date.now() - mediaLaunching < 180000) { pinSeen = false; notPinnedSince = 0; return; }
         // Notion で息抜き中も、固定が外れていても一時停止しない（Notion 以外を開いたら別に止める）
         if (breatherAway) { pinSeen = false; notPinnedSince = 0; return; }
         try {
             const r = await Focus.getState();
+            if (!!r.pinned !== nativePinned) { nativePinned = !!r.pinned; renderNowBar(); }
             if (r.pinned) { pinSeen = true; notPinnedSince = 0; return; }
+            // 【集中】の予定以外: 固定しなかった・外したときは計測を止めず、そのまま固定なしで続ける
+            const task = currentTimerTask();
+            if (task && !isForcedPinTask(task)) {
+                if (pinOffNow()) { pinSeen = false; notPinnedSince = 0; return; }
+                if (!pinSeen) {
+                    if (!notPinnedSince) notPinnedSince = Date.now();
+                    if (Date.now() - notPinnedSince >= PIN_WAIT_MS) {
+                        notPinnedSince = 0; setPinOff(true); renderNowBar();
+                        toast('画面を固定せずに計測を続けます。固定するときは「固定する」を押してください');
+                    }
+                    return;
+                }
+                pinSeen = false; setPinOff(true); renderNowBar();
+                toast('画面の固定を外しました。計測は続いています');
+                return;
+            }
             if (!pinSeen) {
                 if (!notPinnedSince) notPinnedSince = Date.now();
                 if (Date.now() - notPinnedSince >= PIN_WAIT_MS && state.timer.isRunning) {
@@ -1852,7 +1917,16 @@
                 <button type="button" class="btn secondary" data-act="timer" data-id="${esc(task.id)}">${t.isRunning ? '一時停止' : '再開'}</button>
                 ${t.isRunning ? '' : `<button type="button" class="btn secondary" data-act="discard" data-id="${esc(task.id)}">破棄</button>`}
                 <button type="button" class="btn primary" data-act="finish">完了して記録</button>
-            </div>${breatherHtml()}${mediaHtml()}${notifPreviewHtml()}`;
+            </div>${pinCtlHtml(task)}${breatherHtml()}${mediaHtml()}${notifPreviewHtml()}`;
+    }
+    // 【集中】の予定以外のタスクは、固定を外す・固定し直すを選べる
+    function pinCtlHtml(task) {
+        const Focus = focusPlugin();
+        if (!Focus || typeof Focus.getState !== 'function' || !state.timer.isRunning) return '';
+        if (isForcedPinTask(task)) return `<div class="now-pin"><span>📌 【集中】の予定なので固定しています</span></div>`;
+        return nativePinned
+            ? `<div class="now-pin"><span>📌 画面を固定中</span><button type="button" class="btn secondary small" data-act="unpin">固定を外す</button></div>`
+            : `<div class="now-pin"><span>固定なしで計測中</span><button type="button" class="btn secondary small" data-act="repin">固定する</button></div>`;
     }
     function notifPreviewHtml() {
         if (!isNativeApp()) return '';
@@ -2021,6 +2095,8 @@
                 case 'delete': deleteTask(id); break;
                 case 'timer': toggleTimer(id); break;
                 case 'finish': finishTimer(); break;
+                case 'unpin': unpinKeepRunning(); break;
+                case 'repin': repinNow(); break;
                 case 'discard': discardPaused(id); break;
                 case 'discard-all': discardAllPaused(); break;
                 case 'carry': moveOverdueToToday(); break;

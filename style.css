@@ -387,3 +387,7 @@ dialog { box-sizing: border-box; max-width: calc(100vw - 20px); overflow-x: hidd
 .now-extra { margin-top: 10px; }
 .now-extra { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .now-extra-label { font-size: 0.75rem; color: var(--muted); }
+/* 固定の状態と「固定を外す／固定する」（【集中】の予定以外） */
+.now-pin { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 0.8rem; color: var(--muted, #666); min-width: 0; }
+.now-pin span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.now-pin .btn { flex: none; }
