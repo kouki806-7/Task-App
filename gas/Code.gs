@@ -5,6 +5,8 @@
  *   - 今日の予定（Googleカレンダー）を返す
  *   - Google ToDo を返す
  *   - タイマーの実績を「Daily Flow 実績」カレンダーに登録する
+ *   - 計測中かどうかを覚えて、iPad のショートカットに「on / off」で答える
+ *     （計測中は GoodNotes と Chrome 以外のアプリを開くと GoodNotes に戻す）
  * を行います。アプリ側で Google にログインする必要がなくなります。
  *
  * 使い方: このコードは書き換えずにそのまま貼り付けます。
@@ -26,7 +28,16 @@ function doPost(e) {
   return handle_(Object.assign({}, (e && e.parameter) || {}, body), body);
 }
 
+// 計測中の状態がこれより古ければ「計測していない」とみなす（送り忘れで iPad が使えなくなるのを防ぐ）
+const FOCUS_MAX_MS = 12 * 60 * 60 * 1000;
+
 function handle_(p, body) {
+  // iPad のショートカット用: 「計測中か」だけを答える（専用の鍵。予定や ToDo は読めない）
+  if (p.action === 'focusState') {
+    const ipadKey = String(PropertiesService.getScriptProperties().getProperty('ipadKey') || '').trim();
+    if (!ipadKey || String(p.ipad || '').trim() !== ipadKey) return text_('error');
+    return text_(focusOn_() ? 'on' : 'off');
+  }
   const secret = String(PropertiesService.getScriptProperties().getProperty('secret') || '').trim();
   if (!secret) {
     return json_({ ok: false, error: 'secret_not_set' }); // setup をまだ実行していない
@@ -37,7 +48,9 @@ function handle_(p, body) {
   try {
     switch (p.action) {
       case 'ping':
-        return json_({ ok: true, email: Session.getEffectiveUser().getEmail() });
+        return json_({ ok: true, email: Session.getEffectiveUser().getEmail(), ipadKey: ipadKey_() });
+      case 'focus':
+        return json_({ ok: true, focus: setFocus_(body) });
       case 'today':
         return json_({
           ok: true,
@@ -144,10 +157,50 @@ function pushRecords_(records) {
   }
 }
 
+// ── 計測中の状態（iPad の制限用） ─────────────────────────
+// body: { running: true/false, title, at: 送った時刻(ms) }。古い送信が後から届いても上書きしない
+function setFocus_(body) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const props = PropertiesService.getScriptProperties();
+    let cur = {};
+    try { cur = JSON.parse(props.getProperty('focusState') || '{}'); } catch (err) { cur = {}; }
+    const at = Number(body.at) || Date.now();
+    if (cur.at && at < cur.at) return { stored: false };
+    props.setProperty('focusState', JSON.stringify({
+      running: !!body.running, title: String(body.title || '').slice(0, 200), at: at
+    }));
+    return { stored: true };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function focusOn_() {
+  let cur = {};
+  try { cur = JSON.parse(PropertiesService.getScriptProperties().getProperty('focusState') || '{}'); } catch (err) { cur = {}; }
+  return !!cur.running && Date.now() - (Number(cur.at) || 0) < FOCUS_MAX_MS;
+}
+
+function ipadKey_() {
+  const props = PropertiesService.getScriptProperties();
+  let k = props.getProperty('ipadKey');
+  if (!k) {
+    k = Utilities.getUuid().replace(/-/g, '').slice(0, 24);
+    props.setProperty('ipadKey', k);
+  }
+  return k;
+}
+
 // ── 共通 ──────────────────────────────────────────────
 function safe_(fn) {
   try { return { ok: true, items: fn() }; }
   catch (err) { return { ok: false, error: String(err && err.message || err) }; }
+}
+
+function text_(s) {
+  return ContentService.createTextOutput(s).setMimeType(ContentService.MimeType.TEXT);
 }
 
 function json_(obj) {
@@ -176,4 +229,10 @@ function setup() {
 function resetSecret() {
   PropertiesService.getScriptProperties().deleteProperty('secret');
   setup();
+}
+
+// iPad のショートカット用の鍵を作り直す（作り直したら、Daily Flow の設定に出る URL をショートカットに貼り直す）
+function resetIpadKey() {
+  PropertiesService.getScriptProperties().deleteProperty('ipadKey');
+  Logger.log('iPad 用の鍵を作り直しました: ' + ipadKey_());
 }

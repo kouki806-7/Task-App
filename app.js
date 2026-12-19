@@ -125,6 +125,7 @@
         try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
         catch (e) { toast('保存に失敗しました: ' + e.message); }
         scheduleCloudSave();
+        reportFocus();
     }
 
     // 日付が変わったら: 完了済みを片付け、未完了は残し、毎日のタスクを今日の分だけ作る
@@ -869,6 +870,49 @@
         if (data.email) state.settings.gas.email = data.email;
         return data;
     }
+
+    // ── 計測中かどうかを中継スクリプトに知らせる（iPad のショートカットが見て、ほかのアプリを止める） ──
+    // 端末ごとの「最後に知らせた状態」。開いただけでは送らず、計測を始めた・止めたときだけ送る
+    const FOCUS_REPORT_KEY = 'daily_flow_focus_report';
+    let focusReport;          // { sig, running, title, at, sent }
+    let focusSending = false;
+    function focusNow() {
+        const t = state.timer;
+        const task = t && t.isRunning && t.taskId ? state.tasks.find(x => x.id === t.taskId) : null;
+        return task ? { sig: `1|${task.id}|${t.startTime || ''}`, running: true, title: task.text }
+                    : { sig: '0', running: false, title: '' };
+    }
+    function storeFocusReport() {
+        try { localStorage.setItem(FOCUS_REPORT_KEY, JSON.stringify(focusReport)); } catch (e) { /* ignore */ }
+    }
+    function reportFocus() {
+        if (!state.timer || !state.tasks) return;
+        const now = focusNow();
+        if (focusReport === undefined) {
+            try { focusReport = JSON.parse(localStorage.getItem(FOCUS_REPORT_KEY) || 'null'); } catch (e) { focusReport = null; }
+            if (!focusReport) { focusReport = { ...now, at: Date.now(), sent: true }; storeFocusReport(); return; }
+        }
+        if (focusReport.sig !== now.sig) {
+            focusReport = { ...now, at: Date.now(), sent: false };
+            storeFocusReport();
+        }
+        if (!focusReport.sent) sendFocusReport();
+    }
+    async function sendFocusReport() {
+        if (focusSending || !focusReport || focusReport.sent || !gasReady() || !navigator.onLine) return;
+        focusSending = true;
+        const r = focusReport;
+        try {
+            await gasCall('focus', { running: r.running, title: r.title, at: r.at });
+            r.sent = true;
+            if (focusReport === r) storeFocusReport();
+        } catch (e) { console.warn('[focus-report]', e); }
+        finally { focusSending = false; }
+        if (focusReport !== r && !focusReport.sent) sendFocusReport();
+    }
+    // 送れなかったら、つながったとき・1分ごとに送り直す（止めたのに iPad が使えないままにならないように）
+    window.addEventListener('online', () => sendFocusReport());
+    setInterval(() => { if (focusReport && !focusReport.sent) sendFocusReport(); }, 60000);
 
     function gasPartError(part) {
         const msg = (part && part.error) || '不明なエラー';
@@ -2389,6 +2433,25 @@
             // 中継スクリプトのアドレス以外は開かない（javascript: などを入れられても実行しない）
             if (!validGasUrl(url)) { toast('URLは https://script.google.com/macros/s/…/exec の形です'); return; }
             window.open(`${url}${url.includes('?') ? '&' : '?'}action=ping&key=${encodeURIComponent(key)}`, '_blank', 'noopener');
+        });
+        // iPad のショートカットに貼る URL（計測中かを on / off で返すだけ。合言葉は含めない）
+        $('btn-ipad-url').addEventListener('click', async () => {
+            if (!gasReady()) { toast('先に中継スクリプトを設定してください'); return; }
+            $('ipad-status').textContent = '確認中…';
+            try {
+                const data = await gasCall('ping');
+                if (!data.ipadKey) throw new Error('中継スクリプトが古いままです。gas/Code.gs を貼り直して「新バージョン」でデプロイしてください');
+                const url = state.settings.gas.url;
+                $('ipad-url').value = `${url}${url.includes('?') ? '&' : '?'}action=focusState&ipad=${encodeURIComponent(data.ipadKey)}`;
+                $('ipad-status').textContent = '↓ このURLを iPad のショートカットの「URLの内容を取得」に貼ります';
+                reportFocus();
+            } catch (e) { $('ipad-status').textContent = '✕ ' + e.message; }
+        });
+        $('btn-ipad-copy').addEventListener('click', async () => {
+            const v = $('ipad-url').value;
+            if (!v) { toast('先に「iPad 用のURLを表示」を押してください'); return; }
+            try { await navigator.clipboard.writeText(v); toast('コピーしました'); }
+            catch (e) { $('ipad-url').select(); toast('コピーできませんでした。選択した文字を長押しでコピーしてください'); }
         });
         $('btn-gas-clear').addEventListener('click', () => {
             if (!gasReady() || !confirm('自動ログインの設定を解除しますか？')) return;

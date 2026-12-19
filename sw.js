@@ -1,11 +1,11 @@
-const CACHE_VERSION = 'v141';
+const CACHE_VERSION = 'v142';
 const STATIC_CACHE = `daily-flow-static-${CACHE_VERSION}`;
 const CDN_CACHE = `daily-flow-cdn-${CACHE_VERSION}`;
 
 const STATIC_ASSETS = [
     './',
     './index.html',
-    './app.js?v=138',
+    './app.js?v=139',
     './style.css?v=134',
     './vendor/firebase-10.11.0/firebase-app-compat.js',
     './vendor/firebase-10.11.0/firebase-auth-compat.js',
